@@ -5,6 +5,9 @@ import android.app.Dialog
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
@@ -26,6 +29,7 @@ import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
@@ -57,8 +61,8 @@ class MainActivity : AppCompatActivity() {
     ) {
         bluetoothEnableRequestInFlight = false
         if (isBluetoothEnabled()) {
-            send(HidRemoteService.ACTION_START)
             if (connectAfterBluetoothEnabled) send(HidRemoteService.ACTION_CONNECT_SELECTED)
+            else send(HidRemoteService.ACTION_START)
         }
         connectAfterBluetoothEnabled = false
         updateConnectionCard()
@@ -81,6 +85,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        EventLog.add("App en primer plano")
         if (requestBluetoothEnableIfNeeded()) send(HidRemoteService.ACTION_START)
         updateConnectionCard()
         handler.post(statusUpdater)
@@ -147,7 +152,6 @@ class MainActivity : AppCompatActivity() {
                 }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
                 addView(actionButton(tr("Reconectar", "Reconnect"), secondary = true) {
                     if (requestBluetoothEnableIfNeeded(connectAfterEnable = true, allowRepeat = true)) {
-                        send(HidRemoteService.ACTION_START)
                         send(HidRemoteService.ACTION_CONNECT_SELECTED)
                     }
                 }.apply {
@@ -294,9 +298,12 @@ class MainActivity : AppCompatActivity() {
                 setPadding(0, dp(12), 0, dp(6))
             })
             addView(divider().apply { layoutParams = matchHeight(dp(1)).apply { topMargin = dp(12); bottomMargin = dp(14) } })
+            addView(actionButton(tr("Copiar registro", "Copy log"), secondary = true) {
+                copyLog()
+            }.apply { layoutParams = matchHeight(dp(52)) })
             addView(actionButton(tr("Desconectar y detener el control", "Disconnect and stop the remote"), secondary = true) {
                 confirmStopRemote()
-            }.apply { layoutParams = matchHeight(dp(52)) })
+            }.apply { layoutParams = matchHeight(dp(52)).apply { topMargin = dp(8) } })
         }
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dialog.setContentView(ScrollView(this).apply {
@@ -306,6 +313,16 @@ class MainActivity : AppCompatActivity() {
         dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         dialog.show()
         dialog.window?.setLayout((resources.displayMetrics.widthPixels * .92f).toInt(), LinearLayout.LayoutParams.WRAP_CONTENT)
+    }
+
+    private fun copyLog() {
+        val version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?"
+        val header = "Komobo $version | Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) | " +
+            "${Build.MANUFACTURER} ${Build.MODEL} | Estado: ${HidRemoteService.status}"
+        val text = header + "\n" + EventLog.dump()
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("Komobo", text))
+        Toast.makeText(this, tr("Registro copiado", "Log copied"), Toast.LENGTH_SHORT).show()
     }
 
     private fun confirmStopRemote() {
@@ -372,7 +389,6 @@ class MainActivity : AppCompatActivity() {
         ) { index ->
             Prefs.setHostAddress(this, devices[index].address)
             updateConnectionCard()
-            send(HidRemoteService.ACTION_START)
             send(HidRemoteService.ACTION_CONNECT_SELECTED)
         }
     }
