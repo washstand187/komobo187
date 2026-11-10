@@ -6,17 +6,24 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothHidDevice
 import android.bluetooth.BluetoothHidDeviceAppQosSettings
 import android.bluetooth.BluetoothHidDeviceAppSdpSettings
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
 import android.util.Log
@@ -57,6 +64,7 @@ class HidRemoteService : Service() {
         private const val TAG = "Komobo"
         private const val CHANNEL_ID = "hid_remote"
         private const val NOTIF_ID = 10
+        private const val CONNECT_TIMEOUT_MS = 15000L
 
         @Volatile
         var status: Status = Status.NOT_CONNECTED
@@ -64,6 +72,7 @@ class HidRemoteService : Service() {
     }
 
     private val executor = Executors.newSingleThreadExecutor()
+    private val handler = Handler(Looper.getMainLooper())
     private var hidDevice: BluetoothHidDevice? = null
     private var hostDevice: BluetoothDevice? = null
     private var profileProxyRequested = false
@@ -71,10 +80,61 @@ class HidRemoteService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     @Volatile private var lastKeyboardReport = ByteArray(8)
     @Volatile private var lastConsumerReport = ByteArray(2)
+    @Volatile private var pendingRegister = false
+    @Volatile private var stopping = false
+    @Volatile private var retryPending = false
+    @Volatile private var retryCount = 0
+    @Volatile private var registerRetries = 0
+    @Volatile private var lastConnectAt = 0L
+    private val retryDelaysMs = longArrayOf(4000L, 10000L, 20000L, 40000L, 60000L)
+
+    private val retryRunnable = Runnable {
+        retryPending = false
+        if (stopping || status == Status.CONNECTED) return@Runnable
+        if (retryCount >= 3) resetHid() else connectSelectedHost()
+    }
+
+    private val watchdogRunnable = Runnable {
+        if (!stopping && status == Status.CONNECTING) {
+            EventLog.add("Sin respuesta del Kobo tras 15 s")
+            setStatus(Status.NOT_CONNECTED)
+            scheduleRetry()
+        }
+    }
+
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_SCREEN_OFF) {
+                EventLog.add("Pantalla apagada")
+                refreshMediaSession()
+            }
+        }
+    }
+
+    private val bluetoothReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action != BluetoothAdapter.ACTION_STATE_CHANGED) return
+            val state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
+            EventLog.add("Bluetooth del teléfono: estado=$state")
+            if (state == BluetoothAdapter.STATE_OFF) {
+                handler.removeCallbacks(retryRunnable)
+                handler.removeCallbacks(watchdogRunnable)
+                retryPending = false
+                hidDevice = null
+                hostDevice = null
+                profileProxyRequested = false
+                setStatus(Status.BLUETOOTH_OFF)
+            } else if (state == BluetoothAdapter.STATE_ON) {
+                retryCount = 0
+                handler.postDelayed({ if (!stopping) initBluetoothHid() }, 1500L)
+            }
+        }
+    }
 
     private val profileListener = object : BluetoothProfile.ServiceListener {
         override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
             if (profile == BluetoothProfile.HID_DEVICE) {
+                EventLog.add("Perfil HID disponible")
                 hidDevice = proxy as BluetoothHidDevice
                 registerHidApp()
             }
@@ -82,6 +142,7 @@ class HidRemoteService : Service() {
 
         override fun onServiceDisconnected(profile: Int) {
             if (profile == BluetoothProfile.HID_DEVICE) {
+                EventLog.add("Perfil HID desconectado")
                 profileProxyRequested = false
                 hidDevice = null
                 setStatus(Status.BLUETOOTH_UNAVAILABLE)
@@ -92,18 +153,33 @@ class HidRemoteService : Service() {
     private val hidCallback = object : BluetoothHidDevice.Callback() {
         override fun onAppStatusChanged(pluggedDevice: BluetoothDevice?, registered: Boolean) {
             Log.i(TAG, "HID app registered=$registered plugged=$pluggedDevice")
+            EventLog.add("HID registrado=$registered dispositivo=${pluggedDevice?.address}")
             if (registered) {
+                pendingRegister = false
+                registerRetries = 0
                 setStatus(Status.READY)
                 pluggedDevice?.let { hostDevice = it }
                 connectSelectedHost()
             } else {
                 setStatus(Status.REMOTE_UNAVAILABLE)
+                if (pendingRegister) {
+                    pendingRegister = false
+                    registerHidApp()
+                } else if (!stopping && registerRetries < 3) {
+                    registerRetries++
+                    handler.postDelayed({ if (!stopping) registerHidApp() }, 1500L)
+                }
             }
         }
 
         override fun onConnectionStateChanged(device: BluetoothDevice?, state: Int) {
             Log.i(TAG, "HID connection state=$state device=$device")
+            EventLog.add("HID conexión estado=$state dispositivo=${device?.address}")
             if (state == BluetoothProfile.STATE_CONNECTED) {
+                handler.removeCallbacks(retryRunnable)
+                handler.removeCallbacks(watchdogRunnable)
+                retryPending = false
+                retryCount = 0
                 hostDevice = device
                 setStatus(
                     Status.CONNECTED,
@@ -112,6 +188,7 @@ class HidRemoteService : Service() {
             } else if (state == BluetoothProfile.STATE_DISCONNECTED && device == hostDevice) {
                 hostDevice = null
                 setStatus(Status.NOT_CONNECTED)
+                if (!stopping) scheduleRetry()
             } else if (state == BluetoothProfile.STATE_CONNECTING) {
                 setStatus(Status.CONNECTING)
             } else if (state == BluetoothProfile.STATE_DISCONNECTING) {
@@ -144,18 +221,40 @@ class HidRemoteService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        stopping = false
         status = Status.STARTING
+        EventLog.add("Servicio creado")
         createNotificationChannel()
         startForeground(NOTIF_ID, buildNotification(Texts.statusText(this, Status.STARTING)))
         acquireWakeLock()
         startMediaSessionVolumeTrap()
+        registerReceiver(screenReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF))
+        registerReceiver(bluetoothReceiver, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED))
         initBluetoothHid()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_START -> initBluetoothHid()
-            ACTION_CONNECT_SELECTED -> connectSelectedHost()
+            ACTION_START -> {
+                initBluetoothHid()
+                refreshMediaSession()
+                if (hidDevice != null) {
+                    when (status) {
+                        Status.CONNECTED, Status.CONNECTING -> {}
+                        Status.REMOTE_UNAVAILABLE -> resetHid()
+                        else -> {
+                            retryCount = 0
+                            connectSelectedHost()
+                        }
+                    }
+                }
+            }
+            ACTION_CONNECT_SELECTED -> {
+                EventLog.add("Reconectar pedido por el usuario")
+                retryCount = 0
+                refreshMediaSession()
+                resetHid()
+            }
             ACTION_SEND_UP -> sendCommand(RemoteCommand.DPAD_UP)
             ACTION_SEND_DOWN -> sendCommand(RemoteCommand.DPAD_DOWN)
             ACTION_SEND_LEFT -> sendCommand(RemoteCommand.DPAD_LEFT)
@@ -170,7 +269,12 @@ class HidRemoteService : Service() {
     }
 
     override fun onDestroy() {
+        stopping = true
+        EventLog.add("Servicio detenido")
         status = Status.STOPPED
+        handler.removeCallbacksAndMessages(null)
+        runCatching { unregisterReceiver(screenReceiver) }
+        runCatching { unregisterReceiver(bluetoothReceiver) }
         mediaSession?.isActive = false
         mediaSession?.release()
         wakeLock?.takeIf { it.isHeld }?.release()
@@ -188,6 +292,7 @@ class HidRemoteService : Service() {
 
     private fun setStatus(newStatus: Status, detail: String? = null) {
         status = newStatus
+        EventLog.add("Estado: $newStatus" + (if (detail != null) " ($detail)" else ""))
         val text = Texts.statusText(this, newStatus) + (if (detail != null) ": $detail" else "")
         runCatching { startForeground(NOTIF_ID, buildNotification(text)) }
             .onFailure { Log.e(TAG, "No se pudo actualizar la notificación", it) }
@@ -206,6 +311,7 @@ class HidRemoteService : Service() {
             return
         }
         profileProxyRequested = adapter.getProfileProxy(this, profileListener, BluetoothProfile.HID_DEVICE)
+        EventLog.add("Perfil HID solicitado=$profileProxyRequested")
     }
 
     private fun registerHidApp() {
@@ -225,7 +331,53 @@ class HidRemoteService : Service() {
             11250,
             BluetoothHidDeviceAppQosSettings.MAX
         )
-        hidDevice?.registerApp(sdp, null, qos, executor, hidCallback)
+        val sent = hidDevice?.registerApp(sdp, null, qos, executor, hidCallback)
+        EventLog.add("registerApp enviado=$sent")
+    }
+
+    private fun resetHid() {
+        if (!hasBtConnectPermission()) return
+        val hid = hidDevice
+        if (hid == null) {
+            EventLog.add("Reinicio: sin perfil HID, se solicita de nuevo")
+            initBluetoothHid()
+            return
+        }
+        EventLog.add("Reinicio del registro HID")
+        handler.removeCallbacks(retryRunnable)
+        handler.removeCallbacks(watchdogRunnable)
+        retryPending = false
+        lastConnectAt = 0L
+        pendingRegister = true
+        val oldHost = hostDevice
+        hostDevice = null
+        oldHost?.let { host -> runCatching { hid.disconnect(host) } }
+        val sent = runCatching { hid.unregisterApp() }.getOrDefault(false)
+        if (!sent) {
+            pendingRegister = false
+            registerHidApp()
+        } else {
+            handler.postDelayed({
+                if (pendingRegister && !stopping) {
+                    pendingRegister = false
+                    EventLog.add("Sin confirmación de baja; se registra de nuevo")
+                    registerHidApp()
+                }
+            }, 3000L)
+        }
+    }
+
+    private fun scheduleRetry() {
+        if (stopping || retryPending) return
+        if (retryCount >= retryDelaysMs.size) {
+            EventLog.add("Reintentos agotados; usa Reconectar")
+            return
+        }
+        val delay = retryDelaysMs[retryCount]
+        retryCount++
+        retryPending = true
+        EventLog.add("Reintento $retryCount en ${delay / 1000} s")
+        handler.postDelayed(retryRunnable, delay)
     }
 
     private fun connectSelectedHost() {
@@ -241,19 +393,30 @@ class HidRemoteService : Service() {
             return
         }
         val host = selectedHost()
-        if (host != null) {
-            hostDevice = host
-            val hid = hidDevice
-            val state = runCatching { hid?.getConnectionState(host) }.getOrNull()
-            if (state == BluetoothProfile.STATE_CONNECTED) {
-                setStatus(Status.CONNECTED, safeName(host))
-            } else {
-                setStatus(Status.CONNECTING, safeName(host))
-                runCatching { hid?.connect(host) }
-            }
-        } else {
+        if (host == null) {
             setStatus(Status.CHOOSE_DEVICE)
+            return
         }
+        hostDevice = host
+        val hid = hidDevice
+        val state = runCatching { hid?.getConnectionState(host) }.getOrNull()
+        EventLog.add("Estado HID actual=$state con ${safeName(host)}")
+        if (state == BluetoothProfile.STATE_CONNECTED) {
+            setStatus(Status.CONNECTED, safeName(host))
+            return
+        }
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastConnectAt < 1500L) {
+            EventLog.add("connect() omitido: intento reciente")
+            return
+        }
+        lastConnectAt = now
+        setStatus(Status.CONNECTING, safeName(host))
+        val sent = runCatching { hid?.connect(host) }.getOrNull()
+        EventLog.add("connect() enviado=$sent")
+        handler.removeCallbacks(watchdogRunnable)
+        handler.postDelayed(watchdogRunnable, CONNECT_TIMEOUT_MS)
+        if (sent != true) scheduleRetry()
     }
 
     private fun rememberReport(report: HidReports.Report, data: ByteArray) {
@@ -266,22 +429,26 @@ class HidRemoteService : Service() {
         val hid = hidDevice
         if (hid == null || host == null || !hasBtConnectPermission()) {
             Log.w(TAG, "No se puede enviar ${command.label}. hid=$hid host=$host permiso=${hasBtConnectPermission()}")
+            EventLog.add("No se puede enviar ${command.label}: hid=${hid != null} host=${host != null} permiso=${hasBtConnectPermission()}")
             return
         }
         hostDevice = host
         val report = HidReports.reportFor(command)
         executor.execute {
+            var pressed = false
             try {
                 rememberReport(report, report.press)
-                val pressed = hid.sendReport(host, report.reportId, report.press)
+                pressed = hid.sendReport(host, report.reportId, report.press)
                 Log.i(TAG, "Pulsada ${command.label} en ${safeName(host)} ok=$pressed")
                 Thread.sleep(35)
             } catch (e: Exception) {
                 Log.e(TAG, "Falló al pulsar ${command.label}", e)
+                EventLog.add("Error al pulsar ${command.label}: ${e.javaClass.simpleName}")
             } finally {
                 rememberReport(report, report.release)
                 val released = runCatching { hid.sendReport(host, report.reportId, report.release) }.getOrDefault(false)
                 Log.i(TAG, "Soltada ${command.label} ok=$released")
+                EventLog.add("Enviada ${command.label}: pulsar=$pressed soltar=$released")
             }
         }
     }
@@ -303,6 +470,7 @@ class HidRemoteService : Service() {
         )
         val provider = object : VolumeProviderCompat(VolumeProviderCompat.VOLUME_CONTROL_RELATIVE, 100, 50) {
             override fun onAdjustVolume(direction: Int) {
+                EventLog.add("Botón de volumen: dirección=$direction")
                 when {
                     direction > 0 -> sendCommand(Prefs.volumeUpCommand(this@HidRemoteService))
                     direction < 0 -> sendCommand(Prefs.volumeDownCommand(this@HidRemoteService))
@@ -313,6 +481,16 @@ class HidRemoteService : Service() {
         session.setPlaybackToRemote(provider)
         session.isActive = true
         mediaSession = session
+    }
+
+    private fun refreshMediaSession() {
+        runCatching {
+            mediaSession?.isActive = false
+            mediaSession?.release()
+        }
+        mediaSession = null
+        startMediaSessionVolumeTrap()
+        EventLog.add("Sesión de volumen renovada")
     }
 
     private fun acquireWakeLock() {
