@@ -7,7 +7,6 @@ import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -22,7 +21,6 @@ import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.Window
 import android.widget.Button
-import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -281,19 +279,6 @@ class MainActivity : AppCompatActivity() {
             addView(sectionLabel(tr("ACCIÓN DE LOS BOTONES DE VOLUMEN", "VOLUME BUTTON ACTIONS")))
             addView(mappingSpinner(tr("Subir volumen", "Volume up"), true))
             addView(mappingSpinner(tr("Bajar volumen", "Volume down"), false))
-            addView(CheckBox(this@MainActivity).apply {
-                text = tr("Iniciar el control al reiniciar el teléfono", "Start the remote after phone restart")
-                textSize = 14f
-                setTextColor(color(fgColor))
-                buttonTintList = ColorStateList.valueOf(color(fgColor))
-                isChecked = Prefs.startOnBoot(this@MainActivity)
-                setOnCheckedChangeListener { _, checked -> Prefs.setStartOnBoot(this@MainActivity, checked) }
-                setPadding(0, dp(12), 0, dp(6))
-            })
-            addView(divider().apply { layoutParams = matchHeight(dp(1)).apply { topMargin = dp(12); bottomMargin = dp(14) } })
-            addView(actionButton(tr("Desconectar y detener el control", "Disconnect and stop the remote"), secondary = true) {
-                confirmStopRemote()
-            }.apply { layoutParams = matchHeight(dp(52)) })
         }
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dialog.setContentView(ScrollView(this).apply {
