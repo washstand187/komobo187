@@ -5,9 +5,6 @@ import android.app.Dialog
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
@@ -29,7 +26,6 @@ import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
@@ -52,6 +48,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var statusDot: TextView
     private lateinit var statusText: TextView
     private lateinit var deviceText: TextView
+    private lateinit var connectButton: Button
     private var bluetoothEnableRequestInFlight = false
     private var bluetoothEnablePromptAttempted = false
     private var connectAfterBluetoothEnabled = false
@@ -85,7 +82,6 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        EventLog.add("App en primer plano")
         if (requestBluetoothEnableIfNeeded()) send(HidRemoteService.ACTION_START)
         updateConnectionCard()
         handler.post(statusUpdater)
@@ -150,13 +146,10 @@ class MainActivity : AppCompatActivity() {
                     addView(statusText)
                     addView(deviceText)
                 }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                addView(actionButton(tr("Reconectar", "Reconnect"), secondary = true) {
-                    if (requestBluetoothEnableIfNeeded(connectAfterEnable = true, allowRepeat = true)) {
-                        send(HidRemoteService.ACTION_CONNECT_SELECTED)
-                    }
-                }.apply {
-                    layoutParams = LinearLayout.LayoutParams(dp(122), dp(42))
-                })
+                connectButton = actionButton(tr("Reconectar", "Reconnect"), secondary = true) {
+                    onConnectButtonClick()
+                }
+                addView(connectButton, LinearLayout.LayoutParams(dp(122), dp(42)))
             })
         })
         page.addView(divider())
@@ -298,12 +291,9 @@ class MainActivity : AppCompatActivity() {
                 setPadding(0, dp(12), 0, dp(6))
             })
             addView(divider().apply { layoutParams = matchHeight(dp(1)).apply { topMargin = dp(12); bottomMargin = dp(14) } })
-            addView(actionButton(tr("Copiar registro", "Copy log"), secondary = true) {
-                copyLog()
-            }.apply { layoutParams = matchHeight(dp(52)) })
             addView(actionButton(tr("Desconectar y detener el control", "Disconnect and stop the remote"), secondary = true) {
                 confirmStopRemote()
-            }.apply { layoutParams = matchHeight(dp(52)).apply { topMargin = dp(8) } })
+            }.apply { layoutParams = matchHeight(dp(52)) })
         }
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dialog.setContentView(ScrollView(this).apply {
@@ -315,14 +305,12 @@ class MainActivity : AppCompatActivity() {
         dialog.window?.setLayout((resources.displayMetrics.widthPixels * .92f).toInt(), LinearLayout.LayoutParams.WRAP_CONTENT)
     }
 
-    private fun copyLog() {
-        val version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?"
-        val header = "Komobo $version | Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) | " +
-            "${Build.MANUFACTURER} ${Build.MODEL} | Estado: ${HidRemoteService.status}"
-        val text = header + "\n" + EventLog.dump()
-        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(ClipData.newPlainText("Komobo", text))
-        Toast.makeText(this, tr("Registro copiado", "Log copied"), Toast.LENGTH_SHORT).show()
+    private fun onConnectButtonClick() {
+        if (HidRemoteService.status == HidRemoteService.Status.CONNECTED) {
+            confirmStopRemote()
+        } else if (requestBluetoothEnableIfNeeded(connectAfterEnable = true, allowRepeat = true)) {
+            send(HidRemoteService.ACTION_CONNECT_SELECTED)
+        }
     }
 
     private fun confirmStopRemote() {
@@ -422,7 +410,7 @@ class MainActivity : AppCompatActivity() {
         onConfirm: () -> Unit
     ) {
         val dialog = Dialog(this)
-        val content = dialogContent(dialog, title).apply {
+        val content = dialogContent(dialog, title, showClose = false).apply {
             addView(label(message, 15f).apply {
                 setTextColor(color(fgColor))
                 setPadding(dp(2), dp(16), dp(2), dp(20))
@@ -442,7 +430,7 @@ class MainActivity : AppCompatActivity() {
         showKomoboDialog(dialog, content)
     }
 
-    private fun dialogContent(dialog: Dialog, title: String): LinearLayout = vertical().apply {
+    private fun dialogContent(dialog: Dialog, title: String, showClose: Boolean = true): LinearLayout = vertical().apply {
         setPadding(dp(22), dp(20), dp(22), dp(22))
         background = outlined(bgColor, lineColor, 1, 2)
         addView(horizontal().apply {
@@ -454,10 +442,12 @@ class MainActivity : AppCompatActivity() {
                 minimumHeight = dp(48)
                 gravity = Gravity.CENTER_VERTICAL
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(
-                actionButton(tr("Cerrar", "Close"), secondary = true) { dialog.dismiss() },
-                LinearLayout.LayoutParams(dp(86), dp(40))
-            )
+            if (showClose) {
+                addView(
+                    actionButton(tr("Cerrar", "Close"), secondary = true) { dialog.dismiss() },
+                    LinearLayout.LayoutParams(dp(86), dp(40))
+                )
+            }
         })
         addView(divider().apply {
             layoutParams = matchHeight(dp(1)).apply { bottomMargin = dp(4) }
@@ -483,6 +473,9 @@ class MainActivity : AppCompatActivity() {
         val status = HidRemoteService.status
         val connected = status == HidRemoteService.Status.CONNECTED
         statusText.text = Texts.statusText(this, status)
+        if (::connectButton.isInitialized) {
+            connectButton.text = if (connected) tr("Desconectar", "Disconnect") else tr("Reconectar", "Reconnect")
+        }
         statusDot.text = if (connected) "●" else "○"
         statusDot.setTextColor(color(fgColor))
         val address = Prefs.hostAddress(this)
