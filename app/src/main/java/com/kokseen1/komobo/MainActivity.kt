@@ -21,6 +21,7 @@ import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.Window
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -43,10 +44,12 @@ class MainActivity : AppCompatActivity() {
         get() = if (dark) "#555555" else "#000000"
 
     private val handler = Handler(Looper.getMainLooper())
-    private lateinit var statusDot: TextView
+    private lateinit var statusDot: View
     private lateinit var statusText: TextView
     private lateinit var deviceText: TextView
-    private lateinit var connectButton: Button
+    private lateinit var connectButton: FrameLayout
+    private var dotConnected: Boolean? = null
+    private var connectShowsDisconnect: Boolean? = null
     private var bluetoothEnableRequestInFlight = false
     private var bluetoothEnablePromptAttempted = false
     private var connectAfterBluetoothEnabled = false
@@ -101,10 +104,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun buildUi(): View {
-        val screenHeightDp = resources.displayMetrics.heightPixels / resources.displayMetrics.density
-        val controlSpaceDp = (screenHeightDp - 460f).coerceIn(250f, 420f)
-        val nextButtonHeight = dp((controlSpaceDp * .68f).toInt().coerceIn(170, 270))
-        val previousButtonHeight = dp((controlSpaceDp * .32f).toInt().coerceIn(80, 125))
+        val metrics = resources.displayMetrics
+        val screenWidthDp = metrics.widthPixels / metrics.density
+        val screenHeightDp = metrics.heightPixels / metrics.density
+        val circleDp = minOf(screenWidthDp - 48f, screenHeightDp - 520f).coerceIn(150f, 320f).toInt()
 
         val page = vertical().apply {
             setPadding(dp(24), dp(30), dp(24), dp(30))
@@ -113,71 +116,70 @@ class MainActivity : AppCompatActivity() {
 
         page.addView(horizontal().apply {
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(16))
             addView(TextView(this@MainActivity).apply {
                 text = "komobo"
-                textSize = 30f
+                textSize = 26f
                 setTextColor(color(fgColor))
                 typeface = Typeface.create("serif", Typeface.BOLD_ITALIC)
-            }, LinearLayout.LayoutParams(0, dp(54), 1f).apply { gravity = Gravity.CENTER_VERTICAL })
-            addView(actionButton(tr("Ajustes", "Settings"), secondary = true) { showSettings() }.apply {
-                layoutParams = LinearLayout.LayoutParams(dp(122), dp(42))
             })
-        })
-        page.addView(divider())
-
-        page.addView(vertical().apply {
-            setPadding(0, dp(18), 0, dp(18))
+            addView(View(this@MainActivity).apply {
+                setBackgroundColor(color(lineColor))
+            }, LinearLayout.LayoutParams(dp(1), dp(40)).apply {
+                leftMargin = dp(14)
+                rightMargin = dp(14)
+            })
             addView(horizontal().apply {
                 gravity = Gravity.CENTER_VERTICAL
-                statusDot = TextView(this@MainActivity).apply {
-                    text = "●"
-                    textSize = 13f
+                statusDot = View(this@MainActivity).apply {
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 }
-                addView(statusDot, LinearLayout.LayoutParams(dp(24), dp(36)))
+                addView(statusDot, LinearLayout.LayoutParams(dp(14), dp(14)).apply {
+                    rightMargin = dp(10)
+                })
                 addView(vertical().apply {
-                    statusText = label(Texts.statusText(this@MainActivity, HidRemoteService.status), 15f, bold = true).apply {
-                        setTextColor(color(fgColor))
-                    }
-                    deviceText = label(tr("Ningún dispositivo elegido", "No device selected"), 12f).apply {
-                        setTextColor(color(mutedColor))
-                    }
+                    statusText = label(Texts.statusText(this@MainActivity, HidRemoteService.status), 14f, bold = true)
+                    deviceText = label(tr("Ningún dispositivo elegido", "No device selected"), 12f)
                     addView(statusText)
                     addView(deviceText)
                 }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                connectButton = actionButton(tr("Reconectar", "Reconnect"), secondary = true) {
-                    onConnectButtonClick()
-                }
-                addView(connectButton, LinearLayout.LayoutParams(dp(122), dp(42)))
-            })
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            connectButton = iconButton(IconShape.RELOAD, tr("Reconectar", "Reconnect"), 24) {
+                onConnectButtonClick()
+            }
+            addView(connectButton, LinearLayout.LayoutParams(dp(48), dp(48)))
         })
         page.addView(divider())
 
-        page.addView(label(tr("Pasapáginas", "Page turner"), 35f, bold = true).apply {
-            typeface = Typeface.create("serif", Typeface.BOLD)
-            setTextColor(color(fgColor))
-            setPadding(0, dp(24), 0, 0)
-        })
+        page.addView(horizontal().apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(label(tr("Pasapáginas", "Page turner"), 34f, bold = true).apply {
+                typeface = Typeface.create("serif", Typeface.BOLD)
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(
+                iconButton(IconShape.GEAR, tr("Ajustes", "Settings"), 16) { showSettings() },
+                LinearLayout.LayoutParams(dp(48), dp(48))
+            )
+        }, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(18) })
         page.addView(label(tr("CONTROL REMOTO BLUETOOTH", "BLUETOOTH PAGE REMOTE"), 11f, bold = true).apply {
             letterSpacing = .08f
-            setTextColor(color(mutedColor))
             setPadding(0, dp(4), 0, dp(16))
         })
 
-        page.addView(
-            remoteButton("→", tr("Página siguiente", "Next page"), HidRemoteService.ACTION_SEND_DOWN, primary = true),
-            matchHeight(nextButtonHeight)
-        )
-        page.addView(
-            remoteButton("←", tr("Página anterior", "Previous page"), HidRemoteService.ACTION_SEND_UP, compact = true),
-            matchHeight(previousButtonHeight).apply { topMargin = dp(12) }
-        )
-
-        page.addView(actionButton(tr("○   Bloquear / desbloquear Kobo", "○   Lock / unlock Kobo"), secondary = true) {
-            send(HidRemoteService.ACTION_SEND_BACK)
-        }.apply {
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(50)).apply {
-                topMargin = dp(12)
-            }
+        page.addView(nextButton(circleDp), LinearLayout.LayoutParams(dp(circleDp), dp(circleDp)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+        })
+        page.addView(previousButton(), matchHeight(dp(80)).apply { topMargin = dp(14) })
+        page.addView(lockButton(), matchHeight(dp(56)).apply { topMargin = dp(12) })
+        page.addView(themeSwitch(), LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            topMargin = dp(16)
         })
 
         page.addView(divider().apply {
@@ -186,7 +188,6 @@ class MainActivity : AppCompatActivity() {
         page.addView(label(tr("Los botones de volumen pasan página con la pantalla apagada.", "The volume buttons turn pages with the screen off."), 13f).apply {
             gravity = Gravity.CENTER
             typeface = Typeface.create("serif", Typeface.ITALIC)
-            setTextColor(color(mutedColor))
             setPadding(dp(8), dp(12), dp(8), 0)
         })
 
@@ -197,33 +198,125 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun remoteButton(symbol: String, title: String, action: String, primary: Boolean = false, compact: Boolean = false): View =
-        vertical().apply {
-            val filled = primary && !dark
-            val textColor = if (filled) "#FFFFFF" else fgColor
-            gravity = Gravity.CENTER
-            isClickable = true
-            isFocusable = true
-            background = when {
-                filled -> rounded("#000000", 3)
-                primary -> outlined(bgColor, fgColor, 3, 3)
-                else -> outlined(bgColor, fgColor, if (dark) 1 else 2, 3)
-            }
-            contentDescription = title
-            addView(label(symbol, if (compact) 34f else 64f, bold = false).apply {
-                gravity = Gravity.CENTER
-                setTextColor(color(textColor))
-            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(if (compact) 42 else 88)))
-            addView(label(title, if (compact) 15f else 20f, bold = true).apply {
-                gravity = Gravity.CENTER
-                typeface = Typeface.create("serif", Typeface.BOLD)
-                setTextColor(color(textColor))
-            })
-            setOnClickListener {
-                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                send(action)
+    private fun nextButton(diameterDp: Int): View = vertical().apply {
+        val filled = !dark
+        val contentColor = if (filled) "#FFFFFF" else fgColor
+        gravity = Gravity.CENTER
+        isClickable = true
+        isFocusable = true
+        contentDescription = tr("Página siguiente", "Next page")
+        background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            if (filled) {
+                setColor(color("#000000"))
+            } else {
+                setColor(Color.TRANSPARENT)
+                setStroke(dp(2), color(fgColor))
             }
         }
+        val iconSize = (diameterDp * .3f).toInt()
+        addView(iconView(IconShape.ARROW_RIGHT, contentColor), LinearLayout.LayoutParams(dp(iconSize), dp(iconSize)))
+        addView(label(tr("Siguiente", "Next"), 22f, bold = true).apply {
+            gravity = Gravity.CENTER
+            typeface = Typeface.create("serif", Typeface.BOLD)
+            setTextColor(color(contentColor))
+            setPadding(0, dp(8), 0, 0)
+        })
+        setOnClickListener {
+            performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            send(HidRemoteService.ACTION_SEND_DOWN)
+        }
+    }
+
+    private fun previousButton(): View = vertical().apply {
+        gravity = Gravity.CENTER
+        isClickable = true
+        isFocusable = true
+        contentDescription = tr("Página anterior", "Previous page")
+        background = ring(40, 2)
+        addView(iconView(IconShape.ARROW_LEFT, fgColor), LinearLayout.LayoutParams(dp(30), dp(30)))
+        addView(label(tr("Anterior", "Previous"), 17f, bold = true).apply {
+            gravity = Gravity.CENTER
+            typeface = Typeface.create("serif", Typeface.BOLD)
+        })
+        setOnClickListener {
+            performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            send(HidRemoteService.ACTION_SEND_UP)
+        }
+    }
+
+    private fun lockButton(): View = horizontal().apply {
+        gravity = Gravity.CENTER
+        isClickable = true
+        isFocusable = true
+        contentDescription = tr("Bloquear o desbloquear el Kobo", "Lock or unlock the Kobo")
+        background = ring(28, 2)
+        setPadding(dp(20), 0, dp(20), 0)
+        addView(iconView(IconShape.LOCK_CLOSED, fgColor), LinearLayout.LayoutParams(dp(24), dp(24)).apply {
+            rightMargin = dp(10)
+        })
+        addView(label(tr("Bloquear / desbloquear Kobo", "Lock / unlock Kobo"), 16f, bold = true).apply {
+            typeface = Typeface.create("serif", Typeface.BOLD)
+            gravity = Gravity.CENTER
+            maxLines = 2
+        })
+        setOnClickListener { send(HidRemoteService.ACTION_SEND_BACK) }
+    }
+
+    private fun themeSwitch(): View = horizontal().apply {
+        gravity = Gravity.CENTER
+        isClickable = true
+        isFocusable = true
+        contentDescription = if (dark) tr("Cambiar a modo día", "Switch to day mode") else tr("Cambiar a modo noche", "Switch to night mode")
+        background = ring(24, 2)
+        addView(themeSegment(IconShape.SUN, !dark), LinearLayout.LayoutParams(dp(56), dp(40)).apply {
+            setMargins(dp(4), dp(4), dp(4), dp(4))
+        })
+        addView(themeSegment(IconShape.MOON, dark), LinearLayout.LayoutParams(dp(56), dp(40)).apply {
+            setMargins(dp(4), dp(4), dp(4), dp(4))
+        })
+        setOnClickListener {
+            Prefs.setDarkMode(this@MainActivity, !dark)
+            this@MainActivity.recreate()
+        }
+    }
+
+    private fun themeSegment(icon: IconShape, selected: Boolean): View = FrameLayout(this).apply {
+        val filled = selected && !dark
+        background = when {
+            filled -> rounded(fgColor, 20)
+            selected -> ring(20, 2)
+            else -> null
+        }
+        addView(
+            iconView(icon, if (filled) bgColor else fgColor),
+            FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER)
+        )
+    }
+
+    private fun iconButton(icon: IconShape, description: String, radiusDp: Int, action: () -> Unit): FrameLayout =
+        FrameLayout(this).apply {
+            isClickable = true
+            isFocusable = true
+            contentDescription = description
+            background = ring(radiusDp, 2)
+            addView(iconView(icon, fgColor), FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
+            setOnClickListener { action() }
+        }
+
+    private fun iconView(icon: IconShape, hex: String) = IconView(this, icon, color(hex)).apply {
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+    private fun dotDrawable(connected: Boolean) = GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        if (connected) {
+            setColor(color("#5CA45E"))
+        } else {
+            setColor(Color.TRANSPARENT)
+            setStroke(dp(2), color(fgColor))
+        }
+    }
 
     private fun showSettings() {
         val dialog = Dialog(this)
@@ -458,11 +551,19 @@ class MainActivity : AppCompatActivity() {
         val status = HidRemoteService.status
         val connected = status == HidRemoteService.Status.CONNECTED
         statusText.text = Texts.statusText(this, status)
-        if (::connectButton.isInitialized) {
-            connectButton.text = if (connected) tr("Desconectar", "Disconnect") else tr("Reconectar", "Reconnect")
+        if (dotConnected != connected) {
+            dotConnected = connected
+            statusDot.background = dotDrawable(connected)
         }
-        statusDot.text = if (connected) "●" else "○"
-        statusDot.setTextColor(color(fgColor))
+        if (connectShowsDisconnect != connected) {
+            connectShowsDisconnect = connected
+            connectButton.removeAllViews()
+            connectButton.addView(
+                iconView(if (connected) IconShape.POWER else IconShape.RELOAD, fgColor),
+                FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER)
+            )
+            connectButton.contentDescription = if (connected) tr("Desconectar", "Disconnect") else tr("Reconectar", "Reconnect")
+        }
         val address = Prefs.hostAddress(this)
         deviceText.text = selectedDeviceName(address)
             ?: if (address == null) tr("Elige tu Kobo en Ajustes", "Choose your Kobo in Settings") else address
@@ -570,6 +671,12 @@ class MainActivity : AppCompatActivity() {
         shape = GradientDrawable.RECTANGLE
         cornerRadius = dp(radiusDp).toFloat()
         setColor(color(hex))
+    }
+    private fun ring(radiusDp: Int, widthDp: Int) = GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadius = dp(radiusDp).toFloat()
+        setColor(Color.TRANSPARENT)
+        setStroke(dp(widthDp), color(fgColor))
     }
     private fun weighted(weight: Float, height: Int) = LinearLayout.LayoutParams(0, height, weight)
     private fun matchHeight(height: Int) = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, height)
