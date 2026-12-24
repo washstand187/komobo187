@@ -38,10 +38,13 @@ class MainActivity : AppCompatActivity() {
         get() = if (dark) "#000000" else "#F4F1E8"
     private val fgColor: String
         get() = if (dark) "#FFFFFF" else "#000000"
-    private val mutedColor: String
-        get() = if (dark) "#9E9E9E" else "#000000"
     private val lineColor: String
         get() = if (dark) "#555555" else "#000000"
+    private val dotHex: String
+        get() = if (dark) "#F4F1E8" else "#000000"
+
+    private val komoboTypeface: Typeface by lazy { notoSerif(italic = true) }
+    private val titleTypeface: Typeface by lazy { notoSerif(italic = false) }
 
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var statusDot: View
@@ -103,11 +106,16 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun notoSerif(italic: Boolean): Typeface {
+        val file = if (italic) "fonts/NotoSerif-SemiBoldItalic.ttf" else "fonts/NotoSerif-SemiBold.ttf"
+        return runCatching { Typeface.createFromAsset(assets, file) }
+            .getOrElse { Typeface.create("serif", if (italic) Typeface.BOLD_ITALIC else Typeface.BOLD) }
+    }
+
     private fun buildUi(): View {
         val metrics = resources.displayMetrics
-        val screenWidthDp = metrics.widthPixels / metrics.density
         val screenHeightDp = metrics.heightPixels / metrics.density
-        val circleDp = minOf(screenWidthDp - 48f, screenHeightDp - 520f).coerceIn(150f, 320f).toInt()
+        val nextHeightDp = (screenHeightDp - 520f).coerceIn(150f, 300f).toInt()
 
         val page = vertical().apply {
             setPadding(dp(24), dp(30), dp(24), dp(30))
@@ -121,7 +129,7 @@ class MainActivity : AppCompatActivity() {
                 text = "komobo"
                 textSize = 26f
                 setTextColor(color(fgColor))
-                typeface = Typeface.create("serif", Typeface.BOLD_ITALIC)
+                typeface = komoboTypeface
             })
             addView(View(this@MainActivity).apply {
                 setBackgroundColor(color(lineColor))
@@ -154,7 +162,7 @@ class MainActivity : AppCompatActivity() {
         page.addView(horizontal().apply {
             gravity = Gravity.CENTER_VERTICAL
             addView(label(tr("Pasapáginas", "Page turner"), 34f, bold = true).apply {
-                typeface = Typeface.create("serif", Typeface.BOLD)
+                typeface = titleTypeface
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(
                 iconButton(IconShape.GEAR, tr("Ajustes", "Settings"), 16) { showSettings() },
@@ -169,9 +177,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, dp(4), 0, dp(16))
         })
 
-        page.addView(nextButton(circleDp), LinearLayout.LayoutParams(dp(circleDp), dp(circleDp)).apply {
-            gravity = Gravity.CENTER_HORIZONTAL
-        })
+        page.addView(nextButton(nextHeightDp), matchHeight(dp(nextHeightDp)))
         page.addView(previousButton(), matchHeight(dp(80)).apply { topMargin = dp(14) })
         page.addView(lockButton(), matchHeight(dp(56)).apply { topMargin = dp(12) })
         page.addView(themeSwitch(), LinearLayout.LayoutParams(
@@ -198,23 +204,15 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun nextButton(diameterDp: Int): View = vertical().apply {
+    private fun nextButton(heightDp: Int): View = vertical().apply {
         val filled = !dark
         val contentColor = if (filled) "#FFFFFF" else fgColor
         gravity = Gravity.CENTER
         isClickable = true
         isFocusable = true
         contentDescription = tr("Página siguiente", "Next page")
-        background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            if (filled) {
-                setColor(color("#000000"))
-            } else {
-                setColor(Color.TRANSPARENT)
-                setStroke(dp(2), color(fgColor))
-            }
-        }
-        val iconSize = (diameterDp * .3f).toInt()
+        background = if (filled) rounded("#000000", 28) else ring(28, 2)
+        val iconSize = (heightDp * .3f).toInt().coerceIn(40, 72)
         addView(iconView(IconShape.ARROW_RIGHT, contentColor), LinearLayout.LayoutParams(dp(iconSize), dp(iconSize)))
         addView(label(tr("Siguiente", "Next"), 22f, bold = true).apply {
             gravity = Gravity.CENTER
@@ -268,7 +266,7 @@ class MainActivity : AppCompatActivity() {
         isClickable = true
         isFocusable = true
         contentDescription = if (dark) tr("Cambiar a modo día", "Switch to day mode") else tr("Cambiar a modo noche", "Switch to night mode")
-        background = ring(24, 2)
+        background = ring(28, 2)
         addView(themeSegment(IconShape.SUN, !dark), LinearLayout.LayoutParams(dp(56), dp(40)).apply {
             setMargins(dp(4), dp(4), dp(4), dp(4))
         })
@@ -311,52 +309,51 @@ class MainActivity : AppCompatActivity() {
     private fun dotDrawable(connected: Boolean) = GradientDrawable().apply {
         shape = GradientDrawable.OVAL
         if (connected) {
-            setColor(color("#5CA45E"))
+            setColor(color(dotHex))
         } else {
             setColor(Color.TRANSPARENT)
-            setStroke(dp(2), color(fgColor))
+            setStroke(dp(2), color(dotHex))
         }
     }
 
     private fun showSettings() {
         val dialog = Dialog(this)
-        val themeTitle = tr("Tema", "Theme")
         val languageTitle = tr("Idioma", "Language")
-        val dayName = tr("Día", "Day")
-        val darkName = tr("Oscuro", "Dark")
-        val currentThemeName = if (dark) darkName else dayName
         val currentLanguageName = if (isEnglish()) "English" else "Español"
+        val address = Prefs.hostAddress(this)
+        val deviceName = selectedDeviceName(address)
+            ?: if (address == null) tr("Sin elegir", "Not selected") else address
         val content = vertical().apply {
-            setPadding(dp(22), dp(20), dp(22), dp(20))
-            background = outlined(bgColor, lineColor, 1, 2)
+            setPadding(dp(22), dp(20), dp(22), dp(24))
+            background = outlined(bgColor, lineColor, 1, 28)
             addView(horizontal().apply {
                 gravity = Gravity.CENTER_VERTICAL
-                addView(label(tr("Ajustes", "Settings"), 26f, bold = true).apply {
-                    typeface = Typeface.create("serif", Typeface.BOLD)
-                }, LinearLayout.LayoutParams(0, dp(48), 1f))
-                addView(actionButton(tr("Listo", "Done"), secondary = true) { dialog.dismiss() }.apply {
-                    layoutParams = LinearLayout.LayoutParams(dp(86), dp(40))
+                addView(label(tr("Ajustes", "Settings"), 32f, bold = true).apply {
+                    typeface = titleTypeface
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                addView(
+                    actionButton(tr("Listo", "Done"), secondary = true) { dialog.dismiss() },
+                    LinearLayout.LayoutParams(dp(96), dp(48))
+                )
+            })
+            addView(divider().apply {
+                layoutParams = matchHeight(dp(1)).apply { topMargin = dp(12); bottomMargin = dp(18) }
+            })
+            addView(sectionLabel(tr("Conexión", "Connection")))
+            addView(horizontal().apply {
+                addView(deviceTile(deviceName) { showDevicePicker() }, LinearLayout.LayoutParams(0, dp(132), 1f).apply {
+                    rightMargin = dp(6)
+                })
+                addView(bluetoothTile {
+                    startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+                }, LinearLayout.LayoutParams(0, dp(132), 1f).apply {
+                    leftMargin = dp(6)
                 })
             })
-            addView(divider().apply { layoutParams = matchHeight(dp(1)).apply { bottomMargin = dp(18) } })
-            addView(sectionLabel(tr("CONEXIÓN", "CONNECTION")))
-            addView(actionButton(tr("Cambiar dispositivo", "Change device")) { showDevicePicker() })
-            addView(actionButton(tr("Ajustes de Bluetooth", "Bluetooth settings"), secondary = true) {
-                startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
-            }.apply { layoutParams = matchHeight(dp(52)).apply { topMargin = dp(8) } })
-            addView(divider().apply { layoutParams = matchHeight(dp(1)).apply { topMargin = dp(22); bottomMargin = dp(18) } })
-            addView(sectionLabel(tr("APARIENCIA", "APPEARANCE")))
-            addView(actionButton("$themeTitle: $currentThemeName  ▾", secondary = true) {
-                showChoiceDialog(
-                    title = themeTitle,
-                    choices = listOf(dayName, darkName),
-                    selectedIndex = if (dark) 1 else 0
-                ) { index ->
-                    Prefs.setDarkMode(this@MainActivity, index == 1)
-                    dialog.dismiss()
-                    this@MainActivity.recreate()
-                }
-            }.apply { layoutParams = matchHeight(dp(48)) })
+            addView(divider().apply {
+                layoutParams = matchHeight(dp(1)).apply { topMargin = dp(22); bottomMargin = dp(18) }
+            })
+            addView(sectionLabel(tr("Apariencia", "Appearance")))
             addView(actionButton("$languageTitle: $currentLanguageName  ▾", secondary = true) {
                 showChoiceDialog(
                     title = languageTitle,
@@ -367,9 +364,11 @@ class MainActivity : AppCompatActivity() {
                     dialog.dismiss()
                     this@MainActivity.recreate()
                 }
-            }.apply { layoutParams = matchHeight(dp(48)).apply { topMargin = dp(8) } })
-            addView(divider().apply { layoutParams = matchHeight(dp(1)).apply { topMargin = dp(22); bottomMargin = dp(18) } })
-            addView(sectionLabel(tr("ACCIÓN DE LOS BOTONES DE VOLUMEN", "VOLUME BUTTON ACTIONS")))
+            }.apply { layoutParams = matchHeight(dp(52)) })
+            addView(divider().apply {
+                layoutParams = matchHeight(dp(1)).apply { topMargin = dp(22); bottomMargin = dp(18) }
+            })
+            addView(sectionLabel(tr("Acción de los botones de volumen", "Volume button actions")))
             addView(mappingSpinner(tr("Subir volumen", "Volume up"), true))
             addView(mappingSpinner(tr("Bajar volumen", "Volume down"), false))
         }
@@ -381,6 +380,41 @@ class MainActivity : AppCompatActivity() {
         dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         dialog.show()
         dialog.window?.setLayout((resources.displayMetrics.widthPixels * .92f).toInt(), LinearLayout.LayoutParams.WRAP_CONTENT)
+    }
+
+    private fun deviceTile(deviceName: String, action: () -> Unit): View = vertical().apply {
+        val filled = !dark
+        val contentColor = if (filled) "#FFFFFF" else fgColor
+        isClickable = true
+        isFocusable = true
+        contentDescription = tr("Cambiar dispositivo", "Change device") + ". " + deviceName
+        background = if (filled) rounded("#000000", 28) else ring(28, 2)
+        setPadding(dp(18), dp(16), dp(14), dp(16))
+        addView(iconView(IconShape.PHONE, contentColor), LinearLayout.LayoutParams(dp(30), dp(30)))
+        addView(View(this@MainActivity), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        addView(label(tr("Cambiar dispositivo", "Change device"), 16f, bold = true).apply {
+            typeface = Typeface.create("serif", Typeface.BOLD)
+            setTextColor(color(contentColor))
+        })
+        addView(label(deviceName, 14f).apply {
+            typeface = Typeface.create("serif", Typeface.ITALIC)
+            setTextColor(color(contentColor))
+        })
+        setOnClickListener { action() }
+    }
+
+    private fun bluetoothTile(action: () -> Unit): View = vertical().apply {
+        isClickable = true
+        isFocusable = true
+        contentDescription = tr("Ajustes de Bluetooth", "Bluetooth settings")
+        background = outlined(if (dark) "#000000" else "#EBE5D5", fgColor, 2, 28)
+        setPadding(dp(18), dp(16), dp(14), dp(16))
+        addView(iconView(IconShape.BLUETOOTH, fgColor), LinearLayout.LayoutParams(dp(30), dp(30)))
+        addView(View(this@MainActivity), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        addView(label(tr("Ajustes de Bluetooth", "Bluetooth settings"), 16f, bold = true).apply {
+            typeface = Typeface.create("serif", Typeface.BOLD)
+        })
+        setOnClickListener { action() }
     }
 
     private fun onConnectButtonClick() {
@@ -405,7 +439,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun mappingSpinner(label: String, isUp: Boolean): View = vertical().apply {
-        addView(label(label, 13f, bold = true).apply { setPadding(dp(2), dp(7), 0, dp(2)) })
+        addView(label(label, 13f, bold = true).apply { setPadding(dp(2), dp(7), 0, dp(4)) })
         val commands = listOf(RemoteCommand.DPAD_UP, RemoteCommand.DPAD_DOWN, RemoteCommand.ENTER, RemoteCommand.BACK)
         val selected = if (isUp) Prefs.volumeUpCommand(this@MainActivity) else Prefs.volumeDownCommand(this@MainActivity)
         lateinit var pickerButton: Button
@@ -423,7 +457,7 @@ class MainActivity : AppCompatActivity() {
                 pickerButton.text = "${friendlyCommand(command)}  ▾"
             }
         }
-        addView(pickerButton, matchHeight(dp(48)))
+        addView(pickerButton, matchHeight(dp(52)))
     }
 
     private fun showDevicePicker() {
@@ -510,7 +544,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun dialogContent(dialog: Dialog, title: String, showClose: Boolean = true): LinearLayout = vertical().apply {
         setPadding(dp(22), dp(20), dp(22), dp(22))
-        background = outlined(bgColor, lineColor, 1, 2)
+        background = outlined(bgColor, lineColor, 1, 28)
         addView(horizontal().apply {
             gravity = Gravity.CENTER_VERTICAL
             addView(label(title, 21f, bold = true).apply {
@@ -523,7 +557,7 @@ class MainActivity : AppCompatActivity() {
             if (showClose) {
                 addView(
                     actionButton(tr("Cerrar", "Close"), secondary = true) { dialog.dismiss() },
-                    LinearLayout.LayoutParams(dp(86), dp(40))
+                    LinearLayout.LayoutParams(dp(86), dp(48))
                 )
             }
         })
@@ -638,10 +672,9 @@ class MainActivity : AppCompatActivity() {
         else -> command.label
     }
 
-    private fun sectionLabel(value: String) = label(value, 11f, bold = true).apply {
-        letterSpacing = .1f
-        setTextColor(color(mutedColor))
-        setPadding(dp(2), 0, 0, dp(10))
+    private fun sectionLabel(value: String) = label(value, 19f, bold = true).apply {
+        typeface = Typeface.create("serif", Typeface.BOLD)
+        setPadding(dp(2), 0, 0, dp(12))
     }
 
     private fun vertical() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -657,7 +690,7 @@ class MainActivity : AppCompatActivity() {
         text = value
         isAllCaps = false
         setTextColor(color(if (filled) "#FFFFFF" else fgColor))
-        background = if (filled) rounded("#000000", 2) else outlined(bgColor, fgColor, if (secondary) 1 else 2, 2)
+        background = if (filled) rounded("#000000", 14) else outlined(bgColor, fgColor, 2, 14)
         setOnClickListener { action() }
     }
     private fun divider() = View(this).apply { setBackgroundColor(color(lineColor)); layoutParams = matchHeight(dp(1)) }
