@@ -116,7 +116,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun buildUi(): View {
         val page = vertical().apply {
-            setPadding(dp(24), dp(16), dp(24), dp(24))
+            setPadding(dp(24), dp(4), dp(24), dp(24))
             setBackgroundColor(color(bgColor))
         }
 
