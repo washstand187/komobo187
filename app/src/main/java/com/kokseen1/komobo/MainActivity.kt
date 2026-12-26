@@ -115,10 +115,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun buildUi(): View {
-        val metrics = resources.displayMetrics
-        val screenHeightDp = metrics.heightPixels / metrics.density
-        val nextHeightDp = (screenHeightDp - 520f).coerceIn(150f, 300f).toInt()
-
         val page = vertical().apply {
             setPadding(dp(24), dp(16), dp(24), dp(24))
             setBackgroundColor(color(bgColor))
@@ -179,8 +175,8 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, dp(4), 0, dp(16))
         })
 
-        page.addView(nextButton(nextHeightDp), matchHeight(dp(nextHeightDp)))
-        page.addView(previousButton(), matchHeight(dp(80)).apply { topMargin = dp(14) })
+        page.addView(nextButton(), matchHeight(dp(200)))
+        page.addView(previousButton(), matchHeight(dp(72)).apply { topMargin = dp(12) })
         page.addView(lockButton(), matchHeight(dp(56)).apply { topMargin = dp(12) })
         page.addView(themeSwitch(), LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -190,6 +186,7 @@ class MainActivity : AppCompatActivity() {
             topMargin = dp(16)
         })
 
+        page.addView(View(this), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         page.addView(divider().apply {
             layoutParams = matchHeight(dp(1)).apply { topMargin = dp(20) }
         })
@@ -213,7 +210,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun nextButton(heightDp: Int): View = vertical().apply {
+    private fun nextButton(): View = vertical().apply {
         val filled = !dark
         val contentColor = if (filled) "#FFFFFF" else fgColor
         gravity = Gravity.CENTER
@@ -221,8 +218,7 @@ class MainActivity : AppCompatActivity() {
         isFocusable = true
         contentDescription = tr("Página siguiente", "Next page")
         background = if (filled) rounded("#000000", 28) else ring(28, 2)
-        val iconSize = (heightDp * .3f).toInt().coerceIn(40, 72)
-        addView(iconView(IconShape.ARROW_RIGHT, contentColor), LinearLayout.LayoutParams(dp(iconSize), dp(iconSize)))
+        addView(iconView(IconShape.ARROW_RIGHT, contentColor), LinearLayout.LayoutParams(dp(56), dp(56)))
         addView(label(tr("Siguiente", "Next"), 22f, bold = true).apply {
             gravity = Gravity.CENTER
             typeface = Typeface.create("serif", Typeface.BOLD)
@@ -608,8 +604,8 @@ class MainActivity : AppCompatActivity() {
             connectButton.contentDescription = if (connected) tr("Desconectar", "Disconnect") else tr("Reconectar", "Reconnect")
         }
         val address = Prefs.hostAddress(this)
-        deviceText.text = selectedDeviceName(address)
-            ?: if (address == null) tr("Elige tu Kobo en Ajustes", "Choose your Kobo in Settings") else address
+        deviceText.visibility = if (address == null) View.GONE else View.VISIBLE
+        deviceText.text = selectedDeviceName(address) ?: address.orEmpty()
     }
 
     private fun selectedDeviceName(address: String?): String? {
