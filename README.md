@@ -9,7 +9,9 @@ Reconstrucción del prototipo inicial de **kokseen1**, hecha porque no tengo la 
 - Disponible en español e inglés.
 - Modo día y modo oscuro.
 
-Probado con un Kobo Clara BW y un Samsung Galaxy S25 Ultra con Android 16. Pero, ya que usa el modo HID por Bluetooth, debería funcionar con los demás modelos de Kobo que tengan Bluetooth nativo.
+Probado con un Kobo Clara BW y un Samsung Galaxy S25 Ultra con Android 17. Requiere Android 9 o superior y un teléfono que admita el modo HID por Bluetooth.
+
+**Actualización:** He revisado la primera versión y corregí algunas cosas que no me gustaron, entre ellas la apariencia.
 
 ## Instalación
 
@@ -33,19 +35,32 @@ El botón **Bloquear / desbloquear Kobo** bloquea la pantalla del Kobo y la desp
 
 - Con el Bluetooth activado, el Kobo puede encender el Wi-Fi y tardar más en despertar. Pasa aunque Komobo no esté conectado.
 - Los botones de volumen con la pantalla apagada se comprobaron en el Samsung Galaxy S25 Ultra; en otros teléfonos pueden comportarse distinto.
+- Si te pasa como a mi y la app se queda en "Iniciando…" y no conecta, prueba reiniciando el teléfono (esto arregla el 90% de los problemas que experimentes con tu celular en general).
 
 ## Capturas de pantalla
 
-Aquí puedes ver cómo luce la aplicación en su versión para celular:
+Aquí puedes ver cómo luce la aplicación:
 
-<p align="center">
-<img width="1568" height="1600" alt="WhatsApp-Image-2026-11-07-at-09 37" src="https://github.com/user-attachments/assets/3b3c4561-f794-45b2-96eb-5f7356b2bde0" />
-Español/Inglés
+<img width="1568" height="1600" alt="WhatsApp-Image-2026-12-26-at-13 49 08" src="https://github.com/user-attachments/assets/c69703f2-9701-4d88-bace-d8f16deb16d9" />
+
+Versión anterior / Actual
+
+
+<img width="1568" height="1600" alt="ol" src="https://github.com/user-attachments/assets/50c3f856-4b2c-42ec-b2b2-baacd4ba2d89" />
+
+ Español / Inglés
+
  
- <img width="1568" height="1600" alt="WhatsApp-Image-2026-11-07-at-09" src="https://github.com/user-attachments/assets/196f3fd4-e100-48ae-b89b-d2c593ca3bb8" />
-Modo día/noche
+<img width="1568" height="1600" alt="efg" src="https://github.com/user-attachments/assets/cf400df4-9d5e-4162-9164-e8db1f87d516" />
+
+Modo Claro / Modo Oscuro
 
 </p>
+
+## Audiolibros
+
+De manera totalmente accidental, descubrí que también funciona con audiolibros y que no hay problema al conectar en simultáneo los audífonos y Komobo. Con un audiolibro en reproducción, los botones Siguiente y Anterior adelantan y retroceden 30 segundos, siempre y cuando se use el reproductor oficial de Kobo; de lo contrario, si se usa el reproductor básico, pasan de un capítulo a otro.
+_Cabe aclarar que Komobo no controla la pausa ni el volumen: no los incluí porque el volumen lo manejé directamente desde mis audífonos de forma natural, y como el botón de pausa tampoco viene en los controles oficiales, no me pareció necesario incluirlo. (Claro, lo digo desde mi punto de vista, ya que en realidad no consumo audiolibros)._
 
 ## Créditos
 
