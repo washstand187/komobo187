@@ -43,19 +43,22 @@ Aquí puedes ver cómo luce la aplicación:
 
 <img width="1568" height="1600" alt="WhatsApp-Image-2026-12-26-at-13 49 08" src="https://github.com/user-attachments/assets/c69703f2-9701-4d88-bace-d8f16deb16d9" />
 
-Versión anterior / Actual
-
+<p align="center">
+ Versión anterior / Actual
+</p>
 
 <img width="1568" height="1600" alt="ol" src="https://github.com/user-attachments/assets/50c3f856-4b2c-42ec-b2b2-baacd4ba2d89" />
 
+<p align="center">
  Español / Inglés
-
- 
-<img width="1568" height="1600" alt="efg" src="https://github.com/user-attachments/assets/cf400df4-9d5e-4162-9164-e8db1f87d516" />
-
-Modo Claro / Modo Oscuro
-
 </p>
+
+ <img width="1568" height="1600" alt="efg" src="https://github.com/user-attachments/assets/cf400df4-9d5e-4162-9164-e8db1f87d516" />
+
+<p align="center">
+ Modo Claro / Modo Oscuro
+</p>
+
 
 ## Audiolibros
 
