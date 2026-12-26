@@ -29,7 +29,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 
 class MainActivity : AppCompatActivity() {
     private var dark = false
@@ -118,7 +120,7 @@ class MainActivity : AppCompatActivity() {
         val nextHeightDp = (screenHeightDp - 520f).coerceIn(150f, 300f).toInt()
 
         val page = vertical().apply {
-            setPadding(dp(24), dp(30), dp(24), dp(30))
+            setPadding(dp(24), dp(16), dp(24), dp(24))
             setBackgroundColor(color(bgColor))
         }
 
@@ -201,6 +203,13 @@ class MainActivity : AppCompatActivity() {
             isFillViewport = true
             setBackgroundColor(color(bgColor))
             addView(page)
+            ViewCompat.setOnApplyWindowInsetsListener(this) { view, insets ->
+                val bars = insets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+                )
+                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                insets
+            }
         }
     }
 
