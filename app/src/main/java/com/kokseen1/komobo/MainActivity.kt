@@ -175,7 +175,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, dp(4), 0, dp(16))
         })
 
-        page.addView(nextButton(), matchHeight(dp(200)))
+        page.addView(nextButton(), matchHeight(dp(300)))
         page.addView(previousButton(), matchHeight(dp(72)).apply { topMargin = dp(12) })
         page.addView(lockButton(), matchHeight(dp(56)).apply { topMargin = dp(12) })
         page.addView(themeSwitch(), LinearLayout.LayoutParams(
